@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>コード進行ジャム</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .grad {
+    background: linear-gradient(135deg, #1e1b4b 0%, #312e81 35%, #1e3a8a 70%, #0c4a6e 100%);
+    min-height: 100vh;
+  }
+  .prog-card {
+    background: linear-gradient(145deg, rgba(67, 56, 202, 0.5), rgba(30, 64, 175, 0.5));
+    border: 2px solid rgba(147, 197, 253, 0.3);
+    border-radius: 16px;
+    padding: 16px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .prog-card:hover {
+    border-color: #93c5fd;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(59, 130, 246, 0.3);
+  }
+  .prog-card.active {
+    border-color: #fde047;
+    box-shadow: 0 0 24px rgba(253, 224, 71, 0.4);
+    background: linear-gradient(145deg, rgba(126, 34, 206, 0.5), rgba(67, 56, 202, 0.5));
+  }
+  .chord-pill {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 9999px;
+    background: rgba(147, 197, 253, 0.2);
+    color: #dbeafe;
+    margin: 2px;
+    font-weight: bold;
+    transition: all 0.18s;
+  }
+  .chord-pill.cur {
+    background: linear-gradient(135deg, #fbbf24, #f97316);
+    color: #1e1b4b;
+    box-shadow: 0 0 18px rgba(251, 191, 36, 0.6);
+    transform: scale(1.12);
+  }
+  .key-btn {
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(147, 197, 253, 0.15);
+    color: #dbeafe;
+    font-weight: bold;
+    transition: all 0.15s;
+  }
+  .key-btn:hover { background: rgba(147, 197, 253, 0.3); }
+  .key-btn.active {
+    background: #fde047;
+    color: #1e1b4b;
+  }
+  .beat-pulse {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: rgba(147, 197, 253, 0.3);
+    transition: all 0.1s;
+  }
+  .beat-pulse.on { background: #fde047; transform: scale(1.5); box-shadow: 0 0 12px #fde047; }
+  input[type=range] { accent-color: #fbbf24; }
+</style>
+</head>
+<body class="grad text-white py-6 px-4">
+<main class="max-w-3xl mx-auto">
+  <header class="mb-5 text-center">
+    <h1 class="text-3xl font-bold text-yellow-200">🎹 コード進行ジャム</h1>
+    <p class="text-sm text-blue-200 mt-1">4種類の定番進行 × キー選択 × BPM調整 / Web Audio純合成</p>
+  </header>
+
+  <section class="bg-indigo-950/50 rounded-2xl p-4 mb-4" aria-label="コントロール">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+      <div>
+        <label for="bpm" class="text-xs text-blue-200 block mb-1">BPM: <span id="bpm-val" class="mono text-yellow-300">100</span></label>
+        <input id="bpm" type="range" min="60" max="180" value="100" class="w-full" aria-label="BPM スライダー (60〜180)">
+      </div>
+      <div>
+        <span class="text-xs text-blue-200 block mb-1">キー</span>
+        <div id="key-group" class="flex flex-wrap gap-1" role="radiogroup" aria-label="キー選択">
+        </div>
+      </div>
+      <div class="flex items-end gap-2">
+        <button id="play-btn" class="flex-1 py-3 rounded-lg bg-yellow-400 hover:bg-yellow-300 text-indigo-950 font-bold text-lg" aria-label="再生または停止">▶ 再生</button>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 mt-2">
+      <span class="text-xs text-blue-200">ビート:</span>
+      <div id="beats" class="flex gap-1.5" aria-label="ビートインジケータ"></div>
+    </div>
+  </section>
+
+  <section id="prog-list" class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4" aria-label="コード進行カード"></section>
+
+  <section class="bg-indigo-950/40 rounded-2xl p-3" aria-label="解説">
+    <h2 class="text-sm font-bold text-yellow-200 mb-1">解説</h2>
+    <ul class="text-xs text-blue-100 list-disc list-inside space-y-1">
+      <li><b>I-V-vi-IV</b>: 「カノン進行」「Axis of Awesome」とも呼ばれるポップス定番</li>
+      <li><b>ii-V-I</b>: ジャズの基本トライアド進行</li>
+      <li><b>I-IV-V</b>: ブルース・ロックの王道3コード</li>
+      <li><b>I-vi-IV-V</b>: 50年代ドゥーワップ「Earth Angel」進行</li>
+    </ul>
+    <p class="text-xs text-blue-300 italic mt-2">数字はキーから見たディグリー。キーを変えると同じ進行が別のコードで鳴る。</p>
+  </section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const KEY = 'chord-progression-jam:settings';
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// ノート周波数 (C4基準)
+const NOTE_FREQ = {
+  'C':  261.63, 'C#': 277.18, 'D': 293.66, 'D#': 311.13,
+  'E':  329.63, 'F':  349.23, 'F#': 369.99, 'G': 392.00,
+  'G#': 415.30, 'A':  440.00, 'A#': 466.16, 'B': 493.88,
+};
+
+const KEYS = ['C','D','E','F','G','A','B'];
+
+// メジャースケール ディグリー → 度数オフセット
+// I=0, ii=2 (minor), iii=4 (minor), IV=5, V=7, vi=9 (minor), vii°=11
+const DEGREES = {
+  'I':   { off: 0,  q: 'major' },
+  'ii':  { off: 2,  q: 'minor' },
+  'iii': { off: 4,  q: 'minor' },
+  'IV':  { off: 5,  q: 'major' },
+  'V':   { off: 7,  q: 'major' },
+  'vi':  { off: 9,  q: 'minor' },
+  'vii': { off: 11, q: 'dim'   },
+};
+
+const CHROMATIC = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+
+const PROGRESSIONS = [
+  { id: 'p1', name: 'I-V-vi-IV (王道ポップ)', steps: ['I','V','vi','IV'] },
+  { id: 'p2', name: 'ii-V-I (ジャズ基本)',    steps: ['ii','V','I','I']  },
+  { id: 'p3', name: 'I-IV-V (ブルース)',      steps: ['I','IV','V','V']  },
+  { id: 'p4', name: 'I-vi-IV-V (ドゥーワップ)', steps: ['I','vi','IV','V'] },
+];
+
+let curKey = 'C';
+let curProg = 'p1';
+let bpm = 100;
+let playing = false;
+let timer = null;
+let stepIdx = 0;
+let ctx = null;
+
+function getCtx() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+
+function chordFreqs(key, degree) {
+  const baseIdx = CHROMATIC.indexOf(key);
+  if (baseIdx < 0) return [];
+  const d = DEGREES[degree];
+  if (!d) return [];
+  const rootIdx = (baseIdx + d.off) % 12;
+  // C4基準の周波数を計算 (オクターブ調整)
+  const rootName = CHROMATIC[rootIdx];
+  let root = NOTE_FREQ[rootName];
+  // 進行をきれいに聞かせるためルート位置を下げる
+  if (d.off > 6) root /= 2; // V以上は1オクターブ下
+  let third, fifth;
+  if (d.q === 'major') {
+    third = root * Math.pow(2, 4/12);
+    fifth = root * Math.pow(2, 7/12);
+  } else if (d.q === 'minor') {
+    third = root * Math.pow(2, 3/12);
+    fifth = root * Math.pow(2, 7/12);
+  } else { // dim
+    third = root * Math.pow(2, 3/12);
+    fifth = root * Math.pow(2, 6/12);
+  }
+  return [root, third, fifth];
+}
+
+function playChord(freqs, dur) {
+  const c = getCtx();
+  const t = c.currentTime;
+  const master = c.createGain();
+  master.gain.setValueAtTime(0.0001, t);
+  master.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+  master.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.9);
+  master.connect(c.destination);
+  freqs.forEach((f, i) => {
+    // sine + triangle 重ね
+    const o1 = c.createOscillator();
+    o1.type = 'sine';
+    o1.frequency.value = f;
+    const g1 = c.createGain();
+    g1.gain.value = 0.5;
+    o1.connect(g1); g1.connect(master);
+    o1.start(t); o1.stop(t + dur);
+
+    const o2 = c.createOscillator();
+    o2.type = 'triangle';
+    o2.frequency.value = f * 2; // オクターブ上で煌めき
+    const g2 = c.createGain();
+    g2.gain.value = 0.18;
+    o2.connect(g2); g2.connect(master);
+    o2.start(t); o2.stop(t + dur);
+  });
+}
+
+function tick() {
+  const prog = PROGRESSIONS.find(p => p.id === curProg);
+  if (!prog) return;
+  const deg = prog.steps[stepIdx];
+  const freqs = chordFreqs(curKey, deg);
+  const beatSec = 60 / bpm * 2; // 1コード=2拍
+  playChord(freqs, beatSec);
+  highlightChord(stepIdx);
+  pulseBeat(stepIdx);
+  stepIdx = (stepIdx + 1) % prog.steps.length;
+}
+
+function highlightChord(idx) {
+  $$('.prog-card.active .chord-pill').forEach((p, i) => {
+    p.classList.toggle('cur', i === idx);
+  });
+}
+
+function pulseBeat(idx) {
+  $$('.beat-pulse').forEach((p, i) => p.classList.toggle('on', i === idx));
+}
+
+function buildKeys() {
+  const g = $('#key-group');
+  g.innerHTML = '';
+  KEYS.forEach(k => {
+    const b = document.createElement('button');
+    b.className = 'key-btn' + (k === curKey ? ' active' : '');
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-label', 'キー ' + k);
+    b.setAttribute('data-key', k);
+    b.textContent = k;
+    b.addEventListener('click', () => {
+      curKey = k;
+      $$('.key-btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      renderProgCards();
+      save();
+    });
+    g.appendChild(b);
+  });
+}
+
+function buildBeats() {
+  const b = $('#beats');
+  b.innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const d = document.createElement('div');
+    d.className = 'beat-pulse';
+    d.setAttribute('aria-label', 'ビート ' + (i + 1));
+    b.appendChild(d);
+  }
+}
+
+function chordLabel(key, degree) {
+  const baseIdx = CHROMATIC.indexOf(key);
+  const d = DEGREES[degree];
+  if (!d || baseIdx < 0) return degree;
+  const rootName = CHROMATIC[(baseIdx + d.off) % 12];
+  const suffix = d.q === 'minor' ? 'm' : (d.q === 'dim' ? '°' : '');
+  return rootName + suffix;
+}
+
+function renderProgCards() {
+  const list = $('#prog-list');
+  list.innerHTML = '';
+  PROGRESSIONS.forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'prog-card' + (p.id === curProg ? ' active' : '');
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('aria-label', p.name + ' / キー ' + curKey);
+    const pills = p.steps.map((s, i) => {
+      const lbl = chordLabel(curKey, s);
+      return `<span class="chord-pill" data-i="${i}">${escapeHtml(s)} (${escapeHtml(lbl)})</span>`;
+    }).join('');
+    card.innerHTML = `
+      <div class="text-xs text-blue-200 mb-1">${escapeHtml(p.name)}</div>
+      <div class="text-base">${pills}</div>
+    `;
+    card.addEventListener('click', () => {
+      curProg = p.id;
+      stepIdx = 0;
+      renderProgCards();
+      save();
+    });
+    card.addEventListener('keydown', e => {
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); card.click(); }
+    });
+    list.appendChild(card);
+  });
+}
+
+function startPlay() {
+  const intv = 60000 / bpm * 2; // 1コード=2拍
+  stepIdx = 0;
+  tick();
+  timer = setInterval(tick, intv);
+  playing = true;
+  $('#play-btn').textContent = '⏸ 停止';
+}
+function stopPlay() {
+  clearInterval(timer);
+  playing = false;
+  stepIdx = 0;
+  $('#play-btn').textContent = '▶ 再生';
+  $$('.chord-pill').forEach(p => p.classList.remove('cur'));
+  $$('.beat-pulse').forEach(p => p.classList.remove('on'));
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ key: curKey, prog: curProg, bpm })); } catch (e) {}
+}
+function load() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (v) {
+      if (KEYS.includes(v.key)) curKey = v.key;
+      if (PROGRESSIONS.find(p => p.id === v.prog)) curProg = v.prog;
+      if (typeof v.bpm === 'number' && v.bpm >= 60 && v.bpm <= 180) {
+        bpm = v.bpm;
+        $('#bpm').value = bpm;
+        $('#bpm-val').textContent = bpm;
+      }
+    }
+  } catch (e) {}
+}
+
+$('#bpm').addEventListener('input', () => {
+  bpm = parseInt($('#bpm').value);
+  $('#bpm-val').textContent = bpm;
+  save();
+  if (playing) { stopPlay(); startPlay(); }
+});
+$('#play-btn').addEventListener('click', () => {
+  getCtx(); // autoplay policy: 必ずユーザ操作後にresume
+  playing ? stopPlay() : startPlay();
+});
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === ' ') { e.preventDefault(); $('#play-btn').click(); }
+});
+
+buildKeys();
+buildBeats();
+load();
+buildKeys();
+renderProgCards();
+</script>
+</body>
+</html>
